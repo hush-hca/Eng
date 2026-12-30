@@ -43,6 +43,36 @@ export function makeSession(s,{mode='mixed',topic=null,size=10,now=Date.now(),rn
   if(ordered.length===0 && mode!=='review') learned.forEach(add);
   return ordered;
 }
+// A round is a queue of unresolved cards, not a fixed number of attempts.
+export function createQuizRound(cards){
+  const unique=[...new Map(cards.map(c=>[c.id,c])).values()];
+  return {total:unique.length,queue:unique.map(card=>({card,retry:false})),solved:0,
+    results:[],input:'',hinted:false,hintOpen:false,answered:false,correct:false};
+}
+export function submitQuizRound(round,{input=round.input,skip=false}={}){
+  if(round.answered||!round.queue.length||(!skip&&!input.trim()))return null;
+  const {card,retry}=round.queue[0],correct=!skip&&grade(card,input);
+  const result={id:card.id,correct,retry,skipped:skip,hinted:round.hinted};
+  round.input=input;round.answered=true;round.correct=correct;
+  if(correct)round.solved++;
+  round.results.push(result);
+  return result;
+}
+export function advanceQuizRound(round){
+  if(!round.queue.length)return 'complete';
+  if(!round.answered)return 'waiting';
+  const current=round.queue.shift();
+  // Put a missed (or postponed) card at the back, including repeated misses.
+  if(!round.correct)round.queue.push({...current,retry:true});
+  Object.assign(round,{input:'',hinted:false,hintOpen:false,answered:false,correct:false});
+  return round.queue.length?'next':'complete';
+}
+export function quizRoundSummary(round){
+  const {total,solved,results}=round,firstPassCorrect=results.filter(r=>!r.retry&&r.correct).length;
+  return {total,solved,attempts:results.length,reviewAttempts:results.filter(r=>r.retry).length,
+    firstPassCorrect,firstPassAccuracy:total?Math.round(firstPassCorrect/total*100):0,
+    wrongAttempts:results.filter(r=>!r.correct).length};
+}
 export function streak(s,now=new Date()){
   let cursor=new Date(now);cursor.setHours(12,0,0,0);
   if(!s.daily[dateKey(cursor)]?.attempts)cursor.setDate(cursor.getDate()-1);
